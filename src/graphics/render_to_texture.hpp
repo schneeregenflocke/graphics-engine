@@ -107,11 +107,9 @@ class RenderToTexture {
 
   void EndRender();
 
-  std::vector<unsigned char> CopyImage();
+  [[nodiscard]] std::vector<unsigned char> CopyImage() const;
 
  private:
-  static constexpr GLsizei kBytesPerPixel = 4;
-
   GLsizei width_;
   GLsizei height_;
   GLsizei samples_;
@@ -123,9 +121,6 @@ class RenderToTexture {
   GLint previous_viewport_width_{0};
   GLint previous_viewport_height_{0};
   GLuint previous_framebuffer_{0};
-
-  GLsizei bytes_per_pixel_{kBytesPerPixel};
-  std::vector<unsigned char> image_;
 
   bool valid_{false};
 };

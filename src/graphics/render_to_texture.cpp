@@ -144,15 +144,15 @@ void RenderToTexture::EndRender() {
   glViewport(0, 0, previous_viewport_width_, previous_viewport_height_);
 }
 
-std::vector<unsigned char> RenderToTexture::CopyImage() {
-  const size_t image_size = static_cast<size_t>(width_) *
-                            static_cast<size_t>(height_) *
-                            static_cast<size_t>(bytes_per_pixel_);
-  image_.resize(image_size);
+std::vector<unsigned char> RenderToTexture::CopyImage() const {
+  constexpr std::size_t kBytesPerPixel = 4;
+  std::vector<unsigned char> image(static_cast<std::size_t>(width_) *
+                                   static_cast<std::size_t>(height_) *
+                                   kBytesPerPixel);
 
   glBindTexture(GL_TEXTURE_2D, output_frame_buffer_.TextureName());
-  glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, image_.data());
+  glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, image.data());
   glBindTexture(GL_TEXTURE_2D, 0);
 
-  return image_;
+  return image;
 }
