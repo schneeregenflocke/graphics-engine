@@ -14,6 +14,7 @@
 #include <glm/ext/vector_float3.hpp>
 #include <ios>
 #include <iostream>
+#include <new>
 #include <optional>
 #include <span>
 #include <string>
@@ -242,16 +243,22 @@ std::expected<RgbaImage, std::string> RenderPage(
         ortho_region.Width(), ortho_region.Height(), dpi));
   }
 
-  ImageComposer composer(*image_size, ortho_region, graphics_engine,
-                         msaa_samples);
-  if (!composer.Rendered()) {
+  try {
+    ImageComposer composer(*image_size, ortho_region, graphics_engine,
+                           msaa_samples);
+    if (!composer.Rendered()) {
+      return std::unexpected(
+          "The off-screen framebuffer did not come up; nothing written.");
+    }
+    return RgbaImage{
+        .size = *image_size,
+        .pixels = std::move(composer).TakeImage(),
+    };
+  } catch (const std::bad_alloc&) {
     return std::unexpected(
-        "The off-screen framebuffer did not come up; nothing written.");
+        std::format("The image of {} x {} pixels does not fit into memory.",
+                    image_size->width, image_size->height));
   }
-  return RgbaImage{
-      .size = *image_size,
-      .pixels = std::move(composer).TakeImage(),
-  };
 }
 
 std::optional<std::string> WritePng(const std::string& file_path,
