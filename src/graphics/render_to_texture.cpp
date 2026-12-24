@@ -113,11 +113,7 @@ GLsizei RenderToTexture::Samples() const {
 }
 
 void RenderToTexture::BeginRender() {
-  std::array<GLint, 4> viewport{};
-  glGetIntegerv(GL_VIEWPORT, viewport.data());
-
-  previous_viewport_width_ = viewport[2];
-  previous_viewport_height_ = viewport[3];
+  glGetIntegerv(GL_VIEWPORT, previous_viewport_.data());
 
   GLint bound_framebuffer = 0;
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &bound_framebuffer);
@@ -141,7 +137,8 @@ void RenderToTexture::EndRender() {
   }
   glBindFramebuffer(GL_FRAMEBUFFER, previous_framebuffer_);
 
-  glViewport(0, 0, previous_viewport_width_, previous_viewport_height_);
+  const auto& [left, bottom, width, height] = previous_viewport_;
+  glViewport(left, bottom, width, height);
 }
 
 std::vector<unsigned char> RenderToTexture::CopyImage() const {

@@ -3,6 +3,7 @@
 
 #include <epoxy/gl.h>
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -118,8 +119,8 @@ class RenderToTexture {
   FrameBuffer output_frame_buffer_;
   std::unique_ptr<FrameBuffer> multisample_frame_buffer_;
 
-  GLint previous_viewport_width_{0};
-  GLint previous_viewport_height_{0};
+  // Origin and size, in the order glGetIntegerv reports them.
+  std::array<GLint, 4> previous_viewport_{};
   GLuint previous_framebuffer_{0};
 
   bool valid_{false};
