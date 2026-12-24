@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "mvp_matrices.hpp"
+#include "shader_objects.hpp"
 #include "shaders_info.hpp"
 
 class Shader {
@@ -43,11 +44,6 @@ class Shader {
   [[nodiscard]] const std::vector<ShaderInfo>& GetShaderAttributesInfos() const;
 
  private:
-  struct ShaderHandles {
-    GLuint vertex;
-    GLuint fragment;
-  };
-
   // Uniform locations are stable after linking; the cache spares the
   // glGetUniformLocation string lookup that would otherwise fall due per shape
   // and frame.
@@ -55,12 +51,12 @@ class Shader {
 
   void CompileProgram(const ShaderSources& sources);
 
-  void LinkShaders(const ShaderHandles& handles);
+  void LinkStages(const ShaderStage& vertex, const ShaderStage& fragment);
 
-  static GLuint CompileShader(const std::string& source, GLenum shader_type,
-                              const std::string& label);
+  static void CompileStage(const ShaderStage& stage, const std::string& source,
+                           const std::string& label);
 
-  GLuint program_{0};
+  ShaderProgram program_;
   std::string name_;
   ShaderInfos shader_info_;
   mutable std::unordered_map<std::string, GLint> uniform_locations_;

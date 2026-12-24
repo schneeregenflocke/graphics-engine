@@ -19,20 +19,21 @@
 #include "embedded_shaders.hpp"
 #include "graphics_log.hpp"
 #include "mvp_matrices.hpp"
+#include "shader_objects.hpp"
 #include "shaders_info.hpp"
 
 Shader::Shader(const ShaderSources& sources, std::string name_in)
     : name_(std::move(name_in)) {
   CompileProgram(sources);
 
-  shader_info_.SetProgram(program_);
+  shader_info_.SetProgram(program_.Name());
 }
 
-GLuint Shader::GetProgram() const { return program_; }
+GLuint Shader::GetProgram() const { return program_.Name(); }
 
 std::string Shader::GetName() const { return name_; }
 
-void Shader::UseProgram() const { glUseProgram(program_); }
+void Shader::UseProgram() const { glUseProgram(program_.Name()); }
 
 void Shader::SetUniform(const std::string& uniform_name,
                         const glm::mat4& matrix) const {
@@ -65,8 +66,9 @@ GLint Shader::UniformLocation(const std::string& uniform_name) const {
   auto found = uniform_locations_.find(uniform_name);
   if (found == uniform_locations_.end()) {
     found = uniform_locations_
-                .emplace(uniform_name,
-                         glGetUniformLocation(program_, uniform_name.c_str()))
+                .emplace(
+                    uniform_name,
+                    glGetUniformLocation(program_.Name(), uniform_name.c_str()))
                 .first;
   }
   return found->second;
@@ -75,28 +77,26 @@ GLint Shader::UniformLocation(const std::string& uniform_name) const {
 void Shader::CompileProgram(const ShaderSources& sources) {
   // The stage travels into the message: the driver reports a line and a
   // column but no file, so without it a failure names no source at all.
-  const ShaderHandles handles{
-      .vertex = CompileShader(sources.vertex, GL_VERTEX_SHADER,
-                              name_ + " vertex shader"),
-      .fragment = CompileShader(sources.fragment, GL_FRAGMENT_SHADER,
-                                name_ + " fragment shader"),
-  };
+  const ShaderStage vertex(GL_VERTEX_SHADER);
+  CompileStage(vertex, sources.vertex, name_ + " vertex shader");
+  const ShaderStage fragment(GL_FRAGMENT_SHADER);
+  CompileStage(fragment, sources.fragment, name_ + " fragment shader");
 
-  LinkShaders(handles);
+  LinkStages(vertex, fragment);
 }
 
-void Shader::LinkShaders(const ShaderHandles& handles) {
-  program_ = glCreateProgram();
+void Shader::LinkStages(const ShaderStage& vertex,
+                        const ShaderStage& fragment) {
+  const GLuint program = program_.Name();
+  glAttachShader(program, vertex.Name());
+  glAttachShader(program, fragment.Name());
 
-  glAttachShader(program_, handles.vertex);
-  glAttachShader(program_, handles.fragment);
-
-  glLinkProgram(program_);
+  glLinkProgram(program);
 
   GLint status = 0;
-  glGetProgramiv(program_, GL_LINK_STATUS, &status);
+  glGetProgramiv(program, GL_LINK_STATUS, &status);
   if (graphics_log::LogEnabled()) {
-    std::cout << "GL_LINK_STATUS: " << program_ << " " << std::boolalpha
+    std::cout << "GL_LINK_STATUS: " << program << " " << std::boolalpha
               << static_cast<bool>(status) << std::noboolalpha << '\n';
   }
 
@@ -105,10 +105,10 @@ void Shader::LinkShaders(const ShaderHandles& handles) {
   // holds the reason, and that is the only thing anybody can act on, so it
   // travels with the exception instead of scrolling past.
   GLint info_length = 0;
-  glGetProgramiv(program_, GL_INFO_LOG_LENGTH, &info_length);
+  glGetProgramiv(program, GL_INFO_LOG_LENGTH, &info_length);
   std::string info_log(static_cast<size_t>(std::max(info_length, 1)) - 1, '\0');
   if (info_length > 0) {
-    glGetProgramInfoLog(program_, info_length, nullptr, info_log.data());
+    glGetProgramInfoLog(program, info_length, nullptr, info_log.data());
   }
 
   if (status == GL_FALSE) {
@@ -119,15 +119,13 @@ void Shader::LinkShaders(const ShaderHandles& handles) {
     std::cout << info_log;
   }
 
-  glDetachShader(program_, handles.vertex);
-  glDetachShader(program_, handles.fragment);
-  glDeleteShader(handles.vertex);
-  glDeleteShader(handles.fragment);
+  glDetachShader(program, vertex.Name());
+  glDetachShader(program, fragment.Name());
 }
 
-GLuint Shader::CompileShader(const std::string& source, GLenum shader_type,
-                             const std::string& label) {
-  const GLuint shader = glCreateShader(shader_type);
+void Shader::CompileStage(const ShaderStage& stage, const std::string& source,
+                          const std::string& label) {
+  const GLuint shader = stage.Name();
   const std::array<const char*, 1> source_strings = {source.c_str()};
   glShaderSource(shader, static_cast<GLsizei>(source_strings.size()),
                  source_strings.data(), nullptr);
@@ -149,14 +147,11 @@ GLuint Shader::CompileShader(const std::string& source, GLenum shader_type,
   }
 
   if (status == GL_FALSE) {
-    glDeleteShader(shader);
     throw std::runtime_error("compiling " + label + " failed: " + info_log);
   }
   if (!info_log.empty() && graphics_log::LogEnabled()) {
     std::cout << info_log;
   }
-
-  return shader;
 }
 
 Shaders::Shaders() {
