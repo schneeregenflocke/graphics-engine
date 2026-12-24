@@ -168,4 +168,22 @@ TEST(ChildPoolTest, AGroupChildDropsTheShapeItDrewBefore) {
   EXPECT_EQ(pool.Next("group")->GetShape(), nullptr);
 }
 
+// Regression: a label that took the place of a bar piece kept the piece's
+// translation and stood beside its bar.
+TEST(ChildPoolTest, AReusedChildKeepsNothingOfItsFormerPlace) {
+  const auto parent = std::make_shared<SceneNode>("parent");
+  {
+    ChildPool pool(parent);
+    const auto piece = pool.NextShape<FakeBoxes>("piece", kLayer).node;
+    piece->SetModelMatrix(glm::mat4(2.0F));
+    piece->SetStyleId("category_0");
+  }
+
+  ChildPool pool(parent);
+  const auto label = pool.NextShape<FakeText>("label", kLayer).node;
+
+  EXPECT_EQ(label->GetModelMatrix(), glm::mat4(1.0F));
+  EXPECT_EQ(label->GetStyleId(), "");
+}
+
 }  // namespace
