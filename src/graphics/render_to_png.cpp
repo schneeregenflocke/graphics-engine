@@ -7,10 +7,12 @@
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_float4x4.hpp>
 #include <glm/ext/matrix_transform.hpp>
 #include <glm/ext/vector_float3.hpp>
+#include <ios>
 #include <iostream>
 #include <optional>
 #include <span>
@@ -46,6 +48,16 @@ void PlaceTileFlipped(std::span<unsigned char> image, ImageSize image_size,
 }
 
 }  // namespace render_to_png_detail
+
+namespace {
+
+bool IsWritable(const std::filesystem::path& file) {
+  std::error_code ignored;
+  return !std::filesystem::exists(file, ignored) ||
+         std::ofstream(file, std::ios::app).is_open();
+}
+
+}  // namespace
 
 ImageComposer::ImageComposer(ImageSize image_size, const RectF& ortho_region_in,
                              GraphicsEngine& graphics_engine_in,
@@ -245,17 +257,31 @@ std::expected<RgbaImage, std::string> RenderPage(
 std::optional<std::string> WritePng(const std::string& file_path,
                                     const RgbaImage& image,
                                     const png_io::RowProgress& progress) {
+  std::string failure = "Writing " + file_path + " failed.";
+
+  // The rename below replaces a symbolic link rather than the file behind it.
+  std::error_code error;
+  const std::filesystem::path target =
+      std::filesystem::weakly_canonical(file_path, error);
+  // The rename asks the directory for permission alone.
+  if (error || !IsWritable(target)) {
+    return failure;
+  }
+
+  std::filesystem::path unfinished = target;
+  unfinished += ".part";
   const png_io::PngImageSize png_size{
       .width = image.size.width,
       .height = image.size.height,
   };
-  if (!png_io::WriteRgbaPng(file_path.c_str(), image.pixels, png_size,
-                            progress)) {
-    // What got written stops mid-image, which no viewer tells from a finished
-    // file at a glance.
-    std::error_code ignored;
-    std::filesystem::remove(file_path, ignored);
-    return "Writing " + file_path + " failed.";
+  if (png_io::WriteRgbaPng(unfinished.c_str(), image.pixels, png_size,
+                           progress)) {
+    std::filesystem::rename(unfinished, target, error);
+    if (!error) {
+      return std::nullopt;
+    }
   }
-  return std::nullopt;
+  std::error_code ignored;
+  std::filesystem::remove(unfinished, ignored);
+  return failure;
 }

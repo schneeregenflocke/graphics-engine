@@ -1,8 +1,13 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <filesystem>
+#include <fstream>
+#include <ios>
+#include <iterator>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "graphics/render_to_png.hpp"
@@ -23,6 +28,46 @@ std::vector<unsigned char> Image(
   }
   return pixels;
 }
+
+RgbaImage SmallImage() {
+  return {
+      .size = {.width = 2, .height = 3},
+      .pixels = Image({{1, 2}, {3, 4}, {5, 6}}),
+  };
+}
+
+bool StopAtOnce(std::size_t /*rows_written*/) { return false; }
+
+// A directory of its own per test, gone afterwards, so a test sees every file
+// an export leaves behind.
+class WritePngTest : public testing::Test {
+ protected:
+  WritePngTest() {
+    std::filesystem::remove_all(directory_);
+    std::filesystem::create_directories(directory_);
+  }
+  ~WritePngTest() override { std::filesystem::remove_all(directory_); }
+
+  [[nodiscard]] const std::filesystem::path& File() const { return file_; }
+
+  void WritePreviousFile() const { std::ofstream(file_) << "previous"; }
+
+  [[nodiscard]] std::string Content() const {
+    std::ifstream stream(file_);
+    return {std::istreambuf_iterator<char>(stream), {}};
+  }
+
+  [[nodiscard]] std::ptrdiff_t FileCount() const {
+    return std::ranges::distance(
+        std::filesystem::directory_iterator(directory_));
+  }
+
+ private:
+  std::filesystem::path directory_ =
+      std::filesystem::path(testing::TempDir()) /
+      testing::UnitTest::GetInstance()->current_test_info()->name();
+  std::filesystem::path file_ = directory_ / "page.png";
+};
 
 }  // namespace
 
@@ -49,37 +94,66 @@ TEST(PlaceTileFlippedTest, ATileAboveTheBottomLandsHigherUp) {
   EXPECT_EQ(image, Image({{5, 6}, {0, 0}, {0, 0}}));
 }
 
-TEST(WritePngTest, WritesTheImageAndForwardsTheRows) {
-  const auto file =
-      std::filesystem::temp_directory_path() / "write_png_written.png";
-  const RgbaImage image{
-      .size = {.width = 2, .height = 3},
-      .pixels = Image({{1, 2}, {3, 4}, {5, 6}}),
-  };
+TEST_F(WritePngTest, WritesTheImageAndForwardsTheRows) {
   std::size_t rows = 0;
 
-  const auto error = WritePng(file, image, [&rows](std::size_t rows_written) {
-    rows = rows_written;
-    return true;
-  });
+  const auto error =
+      WritePng(File(), SmallImage(), [&rows](std::size_t rows_written) {
+        rows = rows_written;
+        return true;
+      });
 
   EXPECT_EQ(error, std::nullopt);
   EXPECT_EQ(rows, 3U);
-  EXPECT_TRUE(std::filesystem::exists(file));
-  std::filesystem::remove(file);
+  EXPECT_TRUE(std::filesystem::exists(File()));
+  EXPECT_EQ(FileCount(), 1);
 }
 
 // A stopped export leaves no half image behind that looks like a finished one.
-TEST(WritePngTest, AnUnfinishedFileGoesAway) {
-  const auto file =
-      std::filesystem::temp_directory_path() / "write_png_unfinished.png";
-  const RgbaImage image{
-      .size = {.width = 2, .height = 3},
-      .pixels = Image({{1, 2}, {3, 4}, {5, 6}}),
-  };
-
-  const auto error = WritePng(file, image, [](std::size_t) { return false; });
+TEST_F(WritePngTest, AnUnfinishedFileGoesAway) {
+  const auto error = WritePng(File(), SmallImage(), StopAtOnce);
 
   EXPECT_NE(error, std::nullopt);
-  EXPECT_FALSE(std::filesystem::exists(file));
+  EXPECT_EQ(FileCount(), 0);
+}
+
+TEST_F(WritePngTest, AStoppedExportKeepsThePreviousFile) {
+  WritePreviousFile();
+
+  EXPECT_NE(WritePng(File(), SmallImage(), StopAtOnce), std::nullopt);
+
+  EXPECT_EQ(Content(), "previous");
+  EXPECT_EQ(FileCount(), 1);
+}
+
+TEST_F(WritePngTest, AFinishedExportReplacesThePreviousFile) {
+  WritePreviousFile();
+
+  EXPECT_EQ(WritePng(File(), SmallImage()), std::nullopt);
+
+  EXPECT_NE(Content(), "previous");
+  EXPECT_EQ(FileCount(), 1);
+}
+
+TEST_F(WritePngTest, AWriteProtectedFileStays) {
+  WritePreviousFile();
+  std::filesystem::permissions(File(), std::filesystem::perms::owner_read);
+  if (std::ofstream(File(), std::ios::app).is_open()) {
+    GTEST_SKIP() << "this user writes to write-protected files";
+  }
+
+  EXPECT_NE(WritePng(File(), SmallImage()), std::nullopt);
+
+  EXPECT_EQ(Content(), "previous");
+}
+
+TEST_F(WritePngTest, WritesThroughASymbolicLink) {
+  WritePreviousFile();
+  const std::filesystem::path link = File().parent_path() / "link.png";
+  std::filesystem::create_symlink(File(), link);
+
+  EXPECT_EQ(WritePng(link, SmallImage()), std::nullopt);
+
+  EXPECT_TRUE(std::filesystem::is_symlink(link));
+  EXPECT_NE(Content(), "previous");
 }
