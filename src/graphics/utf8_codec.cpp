@@ -2,21 +2,10 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <string>
 #include <vector>
 
 #include "unicode.hpp"
-
-void AppendCodePoints(const icu::UnicodeString& text, std::int32_t begin,
-                      std::int32_t end, std::vector<char32_t>& out) {
-  constexpr UChar32 kBmpMax = 0xFFFF;
-  for (std::int32_t index = begin; index < end;) {
-    const UChar32 code_point = text.char32At(index);
-    index += (code_point > kBmpMax) ? 2 : 1;
-    out.push_back(static_cast<char32_t>(code_point));
-  }
-}
 
 std::vector<char32_t> DecodeUtf8(const std::string& text) {
   std::vector<char32_t> code_points;
@@ -38,24 +27,10 @@ std::vector<char32_t> DecodeUtf8(const std::string& text) {
   }
 
   code_points.reserve(static_cast<std::size_t>(normalized.countChar32()));
-
-  status = U_ZERO_ERROR;
-  const std::unique_ptr<icu::BreakIterator> grapheme_breaks(
-      icu::BreakIterator::createCharacterInstance(icu::Locale::getRoot(),
-                                                  status));
-  if (U_FAILURE(status) != 0 || !grapheme_breaks) {
-    AppendCodePoints(normalized, 0, normalized.length(), code_points);
-    return code_points;
+  for (std::int32_t index = 0; index < normalized.length();
+       index = normalized.moveIndex32(index, 1)) {
+    code_points.push_back(static_cast<char32_t>(normalized.char32At(index)));
   }
-
-  grapheme_breaks->setText(normalized);
-  std::int32_t start = grapheme_breaks->first();
-  for (std::int32_t end = grapheme_breaks->next();
-       end != icu::BreakIterator::DONE;
-       start = end, end = grapheme_breaks->next()) {
-    AppendCodePoints(normalized, start, end, code_points);
-  }
-
   return code_points;
 }
 
