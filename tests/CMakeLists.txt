@@ -11,6 +11,7 @@ add_executable(graphics_engine_tests
 	graphics/test_rect.cpp
 	graphics/test_render_to_png.cpp
 	graphics/test_scene_graph.cpp
+	graphics/test_utf8_codec.cpp
 	physics/test_physics_world.cpp
 )
 
