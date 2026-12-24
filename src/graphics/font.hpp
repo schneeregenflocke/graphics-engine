@@ -10,6 +10,7 @@
 #include <glm/vec4.hpp>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -48,13 +49,6 @@ class Font {
 
   explicit Font(const std::string& filepath);
 
-  ~Font();
-
-  Font(const Font&) = delete;
-  Font& operator=(const Font&) = delete;
-  Font(Font&&) = delete;
-  Font& operator=(Font&&) = delete;
-
   // Memoised glyph lookup. Logically const (a cache), so the cache is mutable;
   // references into it stay valid across later insertions because the cache is
   // node-based (std::unordered_map).
@@ -81,17 +75,20 @@ class Font {
                                      TextScale scale) const;
 
  private:
-  void InitFreetype();
+  struct LibraryCloser {
+    void operator()(FT_Library library) const noexcept;
+  };
+  struct FaceCloser {
+    void operator()(FT_Face face) const noexcept;
+  };
+  using Library =
+      std::unique_ptr<std::remove_pointer_t<FT_Library>, LibraryCloser>;
+  using Face = std::unique_ptr<std::remove_pointer_t<FT_Face>, FaceCloser>;
 
-  // Releases the FreeType resources without throwing — it runs from the
-  // destructor, so failures are logged rather than propagated.
-  void ReleaseFreetype() noexcept;
+  [[nodiscard]] static Library OpenLibrary();
 
-  void PrintVersion();
-
-  void LoadFont(const std::string& file_path);
-
-  void ConfigureFace();
+  [[nodiscard]] static Face OpenFace(const Library& library,
+                                     const std::string& file_path);
 
   // Rasterises a single code point and uploads it as a GL_RED texture. Const
   // because it only feeds the memoising cache; it mutates the shared FreeType
@@ -101,9 +98,9 @@ class Font {
   static constexpr float kFreeTypeFixedScale = 64.0F;
   static constexpr FT_UInt kFontPixelHeight = 2048;
 
-  FT_Library ft_library_{nullptr};
-  FT_Face ft_face_{nullptr};
-  FT_UInt font_pixel_height_{kFontPixelHeight};
+  // The face lives in the library, so it is declared behind it and goes first.
+  Library library_;
+  Face face_;
   mutable std::unordered_map<char32_t, Letter> glyph_cache_;
 };
 

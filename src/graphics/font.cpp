@@ -26,13 +26,19 @@
 #include "utf8_codec.hpp"
 #include "vertex_objects.hpp"
 
-Font::Font(const std::string& filepath) {
-  InitFreetype();
-  LoadFont(filepath);
-  ConfigureFace();
+namespace {
+
+void ThrowOnError(FT_Error error, const char* call) {
+  if (error != FT_Err_Ok) {
+    throw std::runtime_error(std::string("Freetype ") + call + " failed " +
+                             std::to_string(error));
+  }
 }
 
-Font::~Font() { ReleaseFreetype(); }
+}  // namespace
+
+Font::Font(const std::string& filepath)
+    : library_(OpenLibrary()), face_(OpenFace(library_, filepath)) {}
 
 const Letter& Font::GetLetter(char32_t code_point) const {
   const auto found = glyph_cache_.find(code_point);
@@ -106,79 +112,59 @@ float Font::AdjustTextSize(const RectF& cell, const std::string& text,
   return font_size / text_width * available_width;
 }
 
-void Font::InitFreetype() {
-  const FT_Error ft_error = FT_Init_FreeType(&ft_library_);
-  if (ft_error == FT_Err_Ok) {
-    PrintVersion();
-  } else {
-    throw std::runtime_error(std::string("Freetype FT_Init_FreeType failed ") +
-                             std::to_string(ft_error));
+void Font::LibraryCloser::operator()(FT_Library library) const noexcept {
+  const FT_Error ft_error = FT_Done_FreeType(library);
+  if (ft_error != FT_Err_Ok) {
+    std::cerr << "Freetype FT_Done_FreeType failed " << ft_error << '\n';
   }
 }
 
-void Font::ReleaseFreetype() noexcept {
-  if (ft_face_ != nullptr) {
-    const FT_Error ft_error = FT_Done_Face(ft_face_);
-    if (ft_error != FT_Err_Ok) {
-      std::cerr << "Freetype FT_Done_Face failed " << ft_error << '\n';
-    }
-    ft_face_ = nullptr;
-  }
-  if (ft_library_ != nullptr) {
-    const FT_Error ft_error = FT_Done_FreeType(ft_library_);
-    if (ft_error != FT_Err_Ok) {
-      std::cerr << "Freetype FT_Done_FreeType failed " << ft_error << '\n';
-    }
-    ft_library_ = nullptr;
+void Font::FaceCloser::operator()(FT_Face face) const noexcept {
+  const FT_Error ft_error = FT_Done_Face(face);
+  if (ft_error != FT_Err_Ok) {
+    std::cerr << "Freetype FT_Done_Face failed " << ft_error << '\n';
   }
 }
 
-void Font::PrintVersion() {
-  FT_Int major = 0;
-  FT_Int minor = 0;
-  FT_Int patch = 0;
-  FT_Library_Version(ft_library_, &major, &minor, &patch);
+Font::Library Font::OpenLibrary() {
+  FT_Library opened = nullptr;
+  ThrowOnError(FT_Init_FreeType(&opened), "FT_Init_FreeType");
+  Library library(opened);
   if (graphics_log::LogEnabled()) {
+    FT_Int major = 0;
+    FT_Int minor = 0;
+    FT_Int patch = 0;
+    FT_Library_Version(library.get(), &major, &minor, &patch);
     std::cout << "FreeType Version " << major << "." << minor << "." << patch
               << '\n';
   }
+  return library;
 }
 
-void Font::LoadFont(const std::string& file_path) {
-  const FT_Error ft_error =
-      FT_New_Face(ft_library_, file_path.c_str(), 0, &ft_face_);
-  if (ft_error == FT_Err_Ok) {
-    if (graphics_log::LogEnabled()) {
-      std::cout << "ft_face->family_name " << ft_face_->family_name << '\n';
-    }
-  } else {
-    throw std::runtime_error(std::string("Freetype FT_New_Face failed ") +
-                             std::to_string(ft_error));
+Font::Face Font::OpenFace(const Library& library,
+                          const std::string& file_path) {
+  FT_Face opened = nullptr;
+  ThrowOnError(FT_New_Face(library.get(), file_path.c_str(), 0, &opened),
+               "FT_New_Face");
+  Face face(opened);
+  if (graphics_log::LogEnabled()) {
+    std::cout << "ft_face->family_name " << face->family_name << '\n';
   }
-}
-
-void Font::ConfigureFace() {
-  const FT_Error ft_error = FT_Set_Pixel_Sizes(ft_face_, 0, font_pixel_height_);
-  if (ft_error != FT_Err_Ok) {
-    throw std::runtime_error(
-        std::string("Freetype FT_Set_Pixel_Sizes failed ") +
-        std::to_string(ft_error));
-  }
+  ThrowOnError(FT_Set_Pixel_Sizes(face.get(), 0, kFontPixelHeight),
+               "FT_Set_Pixel_Sizes");
+  return face;
 }
 
 Letter Font::RenderGlyph(char32_t code_point) const {
-  const FT_Error load_char_error =
-      FT_Load_Char(ft_face_, static_cast<FT_ULong>(code_point), FT_LOAD_RENDER);
-  if (load_char_error != FT_Err_Ok) {
-    throw std::runtime_error(std::string("Freetype FT_Load_Char failed ") +
-                             std::to_string(load_char_error));
-  }
-  if (ft_face_->glyph->format != FT_GLYPH_FORMAT_BITMAP) {
+  ThrowOnError(FT_Load_Char(face_.get(), static_cast<FT_ULong>(code_point),
+                            FT_LOAD_RENDER),
+               "FT_Load_Char");
+  if (face_->glyph->format != FT_GLYPH_FORMAT_BITMAP) {
     throw std::runtime_error(
         std::string("Freetype glyph->format != FT_GLYPH_FORMAT_BITMAP"));
   }
 
-  const FT_GlyphSlotRec_* const glyph = ft_face_->glyph;
+  const FT_GlyphSlotRec_* const glyph = face_->glyph;
   const auto& bitmap = glyph->bitmap;
 
   Letter letter;
@@ -194,7 +180,7 @@ Letter Font::RenderGlyph(char32_t code_point) const {
                bitmap.buffer);
   glBindTexture(GL_TEXTURE_2D, 0);
 
-  const auto float_font_height = static_cast<float>(font_pixel_height_);
+  const auto float_font_height = static_cast<float>(kFontPixelHeight);
   letter.size = glm::vec2(static_cast<float>(bitmap.width) / float_font_height,
                           static_cast<float>(bitmap.rows) / float_font_height);
   letter.bearing =
