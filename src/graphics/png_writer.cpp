@@ -107,7 +107,9 @@ bool WriteRgbaPng(const char* file_name, std::span<const unsigned char> pixels,
 
   png_write_end(png, info);
   png_destroy_write_struct(&png, &info);
-  return true;
+
+  // stdio may still hold the last bytes, so a full disk can show up here first.
+  return std::fflush(file.get()) == 0;
 }
 
 }  // namespace png_io

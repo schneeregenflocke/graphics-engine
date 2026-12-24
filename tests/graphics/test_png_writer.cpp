@@ -78,6 +78,19 @@ TEST(PngWriterTest, AnObserverSayingStopAbandonsTheFile) {
   std::filesystem::remove(file);
 }
 
+// A small image fits into the stdio buffer whole, so the disk says no at the
+// closing flush alone.
+TEST(PngWriterTest, ADiskThatFillsUpAtTheLastFlushIsAnError) {
+  const std::filesystem::path full_disk = "/dev/full";
+  if (!std::filesystem::exists(full_disk)) {
+    GTEST_SKIP() << "this system carries no " << full_disk;
+  }
+  const std::vector<unsigned char> pixels = TwoRows();
+
+  EXPECT_FALSE(png_io::WriteRgbaPng(full_disk.c_str(), std::span(pixels),
+                                    {.width = 3, .height = 2}));
+}
+
 // libpng's png_check_IHDR refuses a side beyond PNG_USER_WIDTH_MAX and
 // PNG_USER_HEIGHT_MAX, 1000000 in pnglibconf.h, on writing as on reading.
 TEST(PngWriterTest, LibpngWritesARowAtItsUserWidthLimit) {
