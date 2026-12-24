@@ -47,7 +47,10 @@ class Font {
   // it still belongs before the character.
   static constexpr float kHalfAdvance = 0.5F;
 
-  explicit Font(const std::string& filepath);
+  // One file may hold several faces: a collection its members, a variable font
+  // its named styles in the upper half of the index. FreeType and fontconfig
+  // count them alike.
+  explicit Font(const std::string& filepath, FT_Long face_index = 0);
 
   // Memoised glyph lookup. Logically const (a cache), so the cache is mutable;
   // references into it stay valid across later insertions because the cache is
@@ -88,7 +91,8 @@ class Font {
   [[nodiscard]] static Library OpenLibrary();
 
   [[nodiscard]] static Face OpenFace(const Library& library,
-                                     const std::string& file_path);
+                                     const std::string& file_path,
+                                     FT_Long face_index);
 
   // Rasterises a single code point and uploads it as a GL_RED texture. Const
   // because it only feeds the memoising cache; it mutates the shared FreeType

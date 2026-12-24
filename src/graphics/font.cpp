@@ -37,8 +37,9 @@ void ThrowOnError(FT_Error error, const char* call) {
 
 }  // namespace
 
-Font::Font(const std::string& filepath)
-    : library_(OpenLibrary()), face_(OpenFace(library_, filepath)) {}
+Font::Font(const std::string& filepath, FT_Long face_index)
+    : library_(OpenLibrary()),
+      face_(OpenFace(library_, filepath, face_index)) {}
 
 const Letter& Font::GetLetter(char32_t code_point) const {
   const auto found = glyph_cache_.find(code_point);
@@ -141,11 +142,12 @@ Font::Library Font::OpenLibrary() {
   return library;
 }
 
-Font::Face Font::OpenFace(const Library& library,
-                          const std::string& file_path) {
+Font::Face Font::OpenFace(const Library& library, const std::string& file_path,
+                          FT_Long face_index) {
   FT_Face opened = nullptr;
-  ThrowOnError(FT_New_Face(library.get(), file_path.c_str(), 0, &opened),
-               "FT_New_Face");
+  ThrowOnError(
+      FT_New_Face(library.get(), file_path.c_str(), face_index, &opened),
+      "FT_New_Face");
   Face face(opened);
   if (graphics_log::LogEnabled()) {
     std::cout << "ft_face->family_name " << face->family_name << '\n';
