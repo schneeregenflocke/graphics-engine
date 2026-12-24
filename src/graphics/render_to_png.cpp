@@ -3,6 +3,7 @@
 #include <epoxy/gl.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
@@ -52,10 +53,14 @@ void PlaceTileFlipped(std::span<unsigned char> image, ImageSize image_size,
 
 namespace {
 
-bool IsWritable(const std::filesystem::path& file) {
+// Why the file that already stands there must not be replaced.
+std::error_code WriteProtection(const std::filesystem::path& file) {
   std::error_code ignored;
-  return !std::filesystem::exists(file, ignored) ||
-         std::ofstream(file, std::ios::app).is_open();
+  if (!std::filesystem::exists(file, ignored) ||
+      std::ofstream(file, std::ios::app).is_open()) {
+    return {};
+  }
+  return {errno, std::generic_category()};
 }
 
 }  // namespace
@@ -264,15 +269,20 @@ std::expected<RgbaImage, std::string> RenderPage(
 std::optional<std::string> WritePng(const std::string& file_path,
                                     const RgbaImage& image,
                                     const png_io::RowProgress& progress) {
-  std::string failure = "Writing " + file_path + " failed.";
+  const auto failure = [&file_path](const std::string& reason) {
+    return "Cannot write " + file_path + ": " + reason;
+  };
 
   // The rename below replaces a symbolic link rather than the file behind it.
   std::error_code error;
   const std::filesystem::path target =
       std::filesystem::weakly_canonical(file_path, error);
   // The rename asks the directory for permission alone.
-  if (error || !IsWritable(target)) {
-    return failure;
+  if (!error) {
+    error = WriteProtection(target);
+  }
+  if (error) {
+    return failure(error.message());
   }
 
   std::filesystem::path unfinished = target;
@@ -281,8 +291,9 @@ std::optional<std::string> WritePng(const std::string& file_path,
       .width = image.size.width,
       .height = image.size.height,
   };
-  if (png_io::WriteRgbaPng(unfinished.c_str(), image.pixels, png_size,
-                           progress)) {
+  const auto written = png_io::WriteRgbaPng(unfinished.c_str(), image.pixels,
+                                            png_size, progress);
+  if (written) {
     std::filesystem::rename(unfinished, target, error);
     if (!error) {
       return std::nullopt;
@@ -290,5 +301,5 @@ std::optional<std::string> WritePng(const std::string& file_path,
   }
   std::error_code ignored;
   std::filesystem::remove(unfinished, ignored);
-  return failure;
+  return failure(written ? error.message() : written.error());
 }

@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -8,6 +9,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "graphics/render_to_png.hpp"
@@ -142,9 +144,27 @@ TEST_F(WritePngTest, AWriteProtectedFileStays) {
     GTEST_SKIP() << "this user writes to write-protected files";
   }
 
-  EXPECT_NE(WritePng(File(), SmallImage()), std::nullopt);
+  EXPECT_EQ(WritePng(File(), SmallImage()),
+            "Cannot write " + File().string() + ": " +
+                std::generic_category().message(EACCES));
 
   EXPECT_EQ(Content(), "previous");
+}
+
+TEST_F(WritePngTest, TheErrorNamesTheFileAndTheSystemsReason) {
+  const std::string file = File().parent_path() / "missing" / "page.png";
+
+  EXPECT_EQ(
+      WritePng(file, SmallImage()),
+      "Cannot write " + file + ": " + std::generic_category().message(ENOENT));
+}
+
+TEST_F(WritePngTest, ADirectoryIsNoFileToReplace) {
+  const std::string directory = File().parent_path();
+
+  EXPECT_EQ(WritePng(directory, SmallImage()),
+            "Cannot write " + directory + ": " +
+                std::generic_category().message(EISDIR));
 }
 
 TEST_F(WritePngTest, WritesThroughASymbolicLink) {

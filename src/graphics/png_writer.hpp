@@ -2,8 +2,10 @@
 #define PNG_WRITER_HPP
 
 #include <cstddef>
+#include <expected>
 #include <functional>
 #include <span>
+#include <string>
 
 // Infrastructure: writes RGBA8 pixel buffers to PNG files via libpng.
 //
@@ -11,10 +13,11 @@
 // it, so no consumer sees png.h. libpng reports fatal errors through
 // setjmp/longjmp, and a longjmp does *not* run C++ destructors as it unwinds —
 // per [csetjmp] it is undefined behaviour if the jump would skip a non-trivial
-// destructor. The unit respects that by constructing every object with a
-// non-trivial destructor (the FILE owner) *before* the setjmp, so the jump can
-// never bypass their cleanup. Raw stdio ownership is expressed with gsl::owner
-// so the static analysis can verify it.
+// destructor. The unit respects that by keeping every object with a
+// non-trivial destructor (the FILE owner, the reason of a failure) in the
+// caller of the function that calls setjmp, so the jump can never bypass their
+// cleanup. Raw stdio ownership is expressed with gsl::owner so the static
+// analysis can verify it.
 namespace png_io {
 
 struct PngImageSize {
@@ -34,11 +37,12 @@ inline constexpr std::size_t kBytesPerPixel = 4;
 // libpng's setjmp and the rows it guards.
 using RowProgress = std::function<bool(std::size_t rows_written)>;
 
-// Writes the RGBA8 `pixels` (row-major, top-left origin) to `file_name`.
-// Returns false if the file cannot be opened, libpng signals an error or
-// `progress` asks to stop.
-bool WriteRgbaPng(const char* file_name, std::span<const unsigned char> pixels,
-                  PngImageSize size, const RowProgress& progress = {});
+// Writes the RGBA8 `pixels` (row-major, top-left origin) to `file_name`. The
+// error is the reason alone: the system's where the file refused, libpng's
+// where the image did, or that `progress` asked to stop.
+[[nodiscard]] std::expected<void, std::string> WriteRgbaPng(
+    const char* file_name, std::span<const unsigned char> pixels,
+    PngImageSize size, const RowProgress& progress = {});
 
 }  // namespace png_io
 

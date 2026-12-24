@@ -135,7 +135,7 @@ struct RgbaImage {
 // Writes `image` as a PNG. It touches no GL, so it may run on any thread. The
 // image grows beside `file_path` and replaces it once whole, so a failed or
 // stopped write leaves the previous file as it was. The return: empty on
-// success, otherwise the display-ready reason nothing got written.
+// success, otherwise display-ready, naming the file and the system's reason.
 [[nodiscard]] std::optional<std::string> WritePng(
     const std::string& file_path, const RgbaImage& image,
     const png_io::RowProgress& progress = {});

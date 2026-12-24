@@ -1,10 +1,14 @@
 #include <gtest/gtest.h>
 #include <png.h>
 
+#include <algorithm>
+#include <cerrno>
 #include <cstddef>
 #include <filesystem>
+#include <random>
 #include <span>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "graphics/png_writer.hpp"
@@ -36,6 +40,15 @@ std::vector<unsigned char> TwoRows() {
   for (std::size_t index = 0; index < pixels.size(); ++index) {
     pixels[index] = static_cast<unsigned char>(index);
   }
+  return pixels;
+}
+
+// A square image zlib cannot make small.
+std::vector<unsigned char> Noise(std::size_t side) {
+  std::vector<unsigned char> pixels(side * side * png_io::kBytesPerPixel);
+  std::mt19937 generator;
+  std::ranges::generate(
+      pixels, [&generator] { return static_cast<unsigned char>(generator()); });
   return pixels;
 }
 
@@ -78,17 +91,33 @@ TEST(PngWriterTest, AnObserverSayingStopAbandonsTheFile) {
   std::filesystem::remove(file);
 }
 
+TEST(PngWriterTest, AFileThatDoesNotOpenTellsTheSystemsReason) {
+  const std::vector<unsigned char> pixels = TwoRows();
+
+  const auto written =
+      png_io::WriteRgbaPng(TempPng("no_such_directory/a.png").c_str(),
+                           std::span(pixels), {.width = 3, .height = 2});
+
+  ASSERT_FALSE(written);
+  EXPECT_EQ(written.error(), std::generic_category().message(ENOENT));
+}
+
 // A small image fits into the stdio buffer whole, so the disk says no at the
-// closing flush alone.
-TEST(PngWriterTest, ADiskThatFillsUpAtTheLastFlushIsAnError) {
+// closing flush alone; a large one runs into it while libpng still writes.
+TEST(PngWriterTest, AFullDiskTellsTheSystemsReason) {
   const std::filesystem::path full_disk = "/dev/full";
   if (!std::filesystem::exists(full_disk)) {
     GTEST_SKIP() << "this system carries no " << full_disk;
   }
-  const std::vector<unsigned char> pixels = TwoRows();
+  for (const std::size_t side : {2, 500}) {
+    const std::vector<unsigned char> pixels = Noise(side);
 
-  EXPECT_FALSE(png_io::WriteRgbaPng(full_disk.c_str(), std::span(pixels),
-                                    {.width = 3, .height = 2}));
+    const auto written = png_io::WriteRgbaPng(
+        full_disk.c_str(), std::span(pixels), {.width = side, .height = side});
+
+    ASSERT_FALSE(written) << side;
+    EXPECT_EQ(written.error(), std::generic_category().message(ENOSPC)) << side;
+  }
 }
 
 // libpng's png_check_IHDR refuses a side beyond PNG_USER_WIDTH_MAX and
@@ -108,8 +137,11 @@ TEST(PngWriterTest, LibpngRefusesARowBeyondItsUserWidthLimit) {
   const std::vector<unsigned char> row(std::size_t{1000001} *
                                        png_io::kBytesPerPixel);
 
-  EXPECT_FALSE(png_io::WriteRgbaPng(file.c_str(), std::span(row),
-                                    {.width = 1000001, .height = 1}));
+  const auto written = png_io::WriteRgbaPng(file.c_str(), std::span(row),
+                                            {.width = 1000001, .height = 1});
+
+  ASSERT_FALSE(written);
+  EXPECT_EQ(written.error(), "Invalid IHDR data");
   std::filesystem::remove(file);
 }
 
