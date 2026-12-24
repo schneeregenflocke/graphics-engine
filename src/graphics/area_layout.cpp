@@ -73,7 +73,7 @@ std::vector<float> ProportionAreaLayout::Section(
   sections.reserve(proportions.size());
 
   for (const auto& proportion : proportions) {
-    sections.push_back((proportion / sum) * value);
+    sections.push_back(sum > 0.0F ? (proportion / sum) * value : 0.0F);
   }
 
   return sections;

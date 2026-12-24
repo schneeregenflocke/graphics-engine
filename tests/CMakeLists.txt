@@ -1,6 +1,7 @@
 find_package(GTest REQUIRED)
 
 add_executable(graphics_engine_tests
+	graphics/test_area_layout.cpp
 	graphics/test_child_pool.cpp
 	graphics/test_export_size.cpp
 	graphics/test_font.cpp
