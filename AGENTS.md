@@ -8,7 +8,7 @@ The engine follows the conventions of its first consumer, written once in [decad
 
 ## Architecture
 
-- `src/graphics/` draws a scene graph of shapes and FreeType text through libepoxy into whichever context the caller made current. It knows no window and no toolkit; the consumer owns the context.
+- `src/graphics/` draws a scene graph of shapes and FreeType text through libepoxy into whichever context the caller made current. It knows no window and no toolkit; the consumer owns the context. `SceneNode::TopmostAt` answers which box is painted last at a point.
 - `src/physics/` mirrors the pickable boxes into a Bullet collision world and answers a ray through the cursor with a `PickId`.
 - `shaders/` holds the GLSL; [embedded_shaders.hpp](src/graphics/embedded_shaders.hpp) carries it into the library with `#embed`.
 

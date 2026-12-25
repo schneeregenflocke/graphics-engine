@@ -52,8 +52,11 @@ BoxesShape::BoxesShape(Shader& shader_in) : Shape(shader_in) {}
 
 DrawableKind BoxesShape::Kind() const { return kKind; }
 
+std::span<const RectF> BoxesShape::Boxes() const { return boxes_; }
+
 void BoxesShape::SetShape(const std::vector<RectF>& rectangles,
                           float line_width) {
+  boxes_ = rectangles;
   vertices_.resize(rectangles.size() * kVerticesPerRectangle);
 
   for (size_t index = 0; index < rectangles.size(); ++index) {

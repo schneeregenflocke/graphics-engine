@@ -2,7 +2,9 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -66,6 +68,24 @@ class TextKind : public Drawable {
 
  private:
   RectF bounds_;
+};
+
+// Two boxes with a gap between them, in one drawable.
+class TwoBoxes : public Drawable {
+ public:
+  void Draw(const glm::mat4& /*model*/) const override {}
+
+  [[nodiscard]] const RectF& LocalBounds() const override { return bounds_; }
+
+  [[nodiscard]] std::span<const RectF> Boxes() const override { return boxes_; }
+
+  [[nodiscard]] DrawableKind Kind() const override {
+    return DrawableKind::kBoxes;
+  }
+
+ private:
+  RectF bounds_{0.0F, 5.0F, 0.0F, 1.0F};
+  std::vector<RectF> boxes_{{0.0F, 1.0F, 0.0F, 1.0F}, {4.0F, 5.0F, 0.0F, 1.0F}};
 };
 
 glm::mat4 ShiftedBy(float x_offset) {
@@ -197,6 +217,72 @@ TEST(SceneNodeCharacterisation, ANodeWithoutGeometryReportsNoBounds) {
   root.AddChild(std::make_shared<SceneNode>("container"));
 
   EXPECT_FALSE(root.WorldBounds().has_value());
+}
+
+// --- What a point hits ---
+
+constexpr glm::vec2 kInside{0.5F, 0.5F};
+
+TEST(SceneNodeHit, TheLastPaintedNodeOfALayerIsHit) {
+  std::vector<std::string> log;
+  SceneNode root("root");
+  root.AddChild(MakeNode("first", log));
+  root.AddChild(MakeNode("second", log));
+
+  const auto hit = root.TopmostAt(kInside);
+
+  ASSERT_TRUE(hit.has_value());
+  EXPECT_EQ(hit->node->GetNodeName(), "second");
+}
+
+TEST(SceneNodeHit, AHigherLayerBeatsALaterNode) {
+  std::vector<std::string> log;
+  SceneNode root("root");
+  const auto high = MakeNode("high", log);
+  high->SetDrawLayer(10);
+  root.AddChild(high);
+  root.AddChild(MakeNode("later", log));
+
+  const auto hit = root.TopmostAt(kInside);
+
+  ASSERT_TRUE(hit.has_value());
+  EXPECT_EQ(hit->node, high.get());
+}
+
+TEST(SceneNodeHit, TheHitNamesTheBoxAndFollowsTheTransform) {
+  SceneNode root("root");
+  root.SetModelMatrix(ShiftedBy(10.0F));
+  root.AddChild(
+      std::make_shared<SceneNode>("boxes", std::make_unique<TwoBoxes>()));
+
+  const auto hit = root.TopmostAt({14.5F, 0.5F});
+
+  ASSERT_TRUE(hit.has_value());
+  EXPECT_EQ(hit->box, 1U);
+}
+
+TEST(SceneNodeHit, TheGapBetweenTwoBoxesHitsWhatLiesBehind) {
+  std::vector<std::string> log;
+  SceneNode root("root");
+  const auto behind = MakeNode("behind", log, RectF(0.0F, 5.0F, 0.0F, 1.0F));
+  root.AddChild(behind);
+  root.AddChild(
+      std::make_shared<SceneNode>("boxes", std::make_unique<TwoBoxes>()));
+
+  const auto hit = root.TopmostAt({2.5F, 0.5F});
+
+  ASSERT_TRUE(hit.has_value());
+  EXPECT_EQ(hit->node, behind.get());
+}
+
+TEST(SceneNodeHit, NothingIsHitBesideTheGeometry) {
+  std::vector<std::string> log;
+  SceneNode root("root");
+  root.AddChild(MakeNode("flat", log, RectF()));
+  root.AddChild(MakeNode("box", log));
+
+  EXPECT_FALSE(root.TopmostAt({3.0F, 0.0F}).has_value());
+  EXPECT_FALSE(SceneNode("empty").TopmostAt({0.0F, 0.0F}).has_value());
 }
 
 // --- The node path ---

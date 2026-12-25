@@ -4,16 +4,28 @@
 #include <array>
 #include <cstddef>
 #include <glm/ext/matrix_float4x4.hpp>
+#include <glm/ext/vector_float2.hpp>
 #include <glm/ext/vector_float4.hpp>
+#include <glm/matrix.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "drawable.hpp"
 #include "rect.hpp"
+
+namespace {
+
+bool Contains(const RectF& box, const glm::vec4& point) {
+  return point.x >= box.Left() && point.x <= box.Right() &&
+         point.y >= box.Bottom() && point.y <= box.Top();
+}
+
+}  // namespace
 
 SceneNode::SceneNode() : model_matrix_(1.0F) {}
 
@@ -138,6 +150,33 @@ void SceneNode::Draw(const glm::mat4& parent_world) {
   for (const auto& draw_call : draw_calls) {
     draw_call.shape->Draw(draw_call.world);
   }
+}
+
+std::optional<SceneHit> SceneNode::TopmostAt(
+    glm::vec2 world_point, const glm::mat4& parent_world) const {
+  std::optional<SceneHit> topmost;
+  VisitDepthFirst(
+      *this, parent_world, [&](const SceneNode& node, const glm::mat4& world) {
+        if (node.shape_ == nullptr ||
+            (topmost && node.draw_layer_ < topmost->node->draw_layer_)) {
+          return;
+        }
+        const glm::vec4 local_point =
+            glm::inverse(world) * glm::vec4(world_point, 0.0F, 1.0F);
+        const RectF& bounds = node.shape_->LocalBounds();
+        if (bounds.Width() <= 0.0F || bounds.Height() <= 0.0F ||
+            !Contains(bounds, local_point)) {
+          return;
+        }
+        const std::span<const RectF> boxes = node.shape_->Boxes();
+        for (std::size_t box = boxes.size(); box > 0; --box) {
+          if (Contains(boxes[box - 1], local_point)) {
+            topmost = {.node = &node, .box = box - 1};
+            return;
+          }
+        }
+      });
+  return topmost;
 }
 
 std::optional<std::string> FindNodePath(const SceneNode& root,

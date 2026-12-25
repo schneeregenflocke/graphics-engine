@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <glm/mat4x4.hpp>
+#include <glm/vec2.hpp>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -11,6 +12,14 @@
 
 #include "drawable.hpp"
 #include "rect.hpp"
+
+class SceneNode;
+
+// What a point hits: a drawing node, and which of its boxes.
+struct SceneHit {
+  const SceneNode* node{nullptr};
+  std::size_t box{0};
+};
 
 class SceneNode {
  public:
@@ -86,8 +95,15 @@ class SceneNode {
   // traversal order.
   void Draw(const glm::mat4& parent_world = glm::mat4(1.0F));
 
+  // What Draw() paints last at a point in world space: the highest layer wins,
+  // and within a layer whatever comes later. Colours do not count, so a box
+  // drawn fully transparent gets hit too.
+  [[nodiscard]] std::optional<SceneHit> TopmostAt(
+      glm::vec2 world_point,
+      const glm::mat4& parent_world = glm::mat4(1.0F)) const;
+
  private:
-  // The one depth-first walk both traversals above run (#35): they accumulate
+  // The one depth-first walk every traversal above runs (#35): they accumulate
   // the world matrix identically and differ only in what they collect. The
   // visitor sees each node together with its accumulated transform, this node
   // before its children.

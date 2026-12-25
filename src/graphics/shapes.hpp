@@ -5,6 +5,7 @@
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
+#include <span>
 #include <vector>
 
 #include "drawable.hpp"
@@ -46,6 +47,9 @@ class BoxesShape : public Shape {
 
   [[nodiscard]] DrawableKind Kind() const override;
 
+  // The rectangles as set, without their outlines.
+  [[nodiscard]] std::span<const RectF> Boxes() const override;
+
   void SetShape(const std::vector<RectF>& rectangles, float line_width);
 
   void SetShape(const RectF& rectangle, float line_width);
@@ -74,6 +78,7 @@ class BoxesShape : public Shape {
   static constexpr size_t kVerticesPerRectangle =
       kVerticesPerQuad * kQuadsPerRectangle;
 
+  std::vector<RectF> boxes_;
   std::vector<glm::vec3> vertices_;
   glm::vec4 outline_color_{0.0F, 0.0F, 0.0F, 1.0F};
   glm::vec4 fill_color_{0.0F, 0.0F, 0.0F, 1.0F};

@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <glm/mat4x4.hpp>
+#include <span>
 
 #include "rect.hpp"
 
@@ -18,8 +19,7 @@ enum class DrawableKind : std::uint8_t {
 };
 
 // What a scene node needs of the thing it draws, and nothing more: paint
-// yourself under this world transform, and say how big you are in your own
-// space.
+// yourself under this world transform, and say where you are in your own space.
 //
 // The point of the interface is what it does **not** pull in. `Shape`, the one
 // implementation that matters at runtime, allocates GL objects in the
@@ -29,7 +29,7 @@ enum class DrawableKind : std::uint8_t {
 // `epoxy/gl.h`: a test builds a node tree over its own trivial implementation
 // and pins the traversal, the draw order and the bounds.
 //
-// It stays this small on purpose. Anything a caller needs beyond these three —
+// It stays this small on purpose. Anything a caller needs beyond these four —
 // colours, geometry, glyphs — it reaches through a typed `ShapeNode` handle,
 // which pins the concrete type when the node is built.
 class Drawable {
@@ -48,6 +48,10 @@ class Drawable {
   // The axis-aligned box of the geometry in the drawable's own space. A
   // drawable without geometry reports a zero-extent box.
   [[nodiscard]] virtual const RectF& LocalBounds() const = 0;
+
+  // The boxes the geometry consists of, for hit-testing. A drawable that draws
+  // one thing answers with its local bounds.
+  [[nodiscard]] virtual std::span<const RectF> Boxes() const;
 
   // What this draws, for the read model the scene tree shows.
   [[nodiscard]] virtual DrawableKind Kind() const = 0;
